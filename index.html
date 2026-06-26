@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transit-Simulation Terminal</title>
+    <style>
+        :root {
+            --bg-glass: rgba(6, 4, 14, 0.45);
+            --border-glass: rgba(255, 255, 255, 0.08);
+            --success: #00ffcc;
+            --success-glow: rgba(0, 255, 204, 0.4);
+            --accent: #ff007f;
+            --accent-glow: rgba(255, 0, 127, 0.4);
+            --panel-border: rgba(0, 255, 204, 0.15);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #040108;
+            font-family: 'Courier New', Courier, monospace;
+            color: #e5e7eb;
+        }
+
+        /* UNIQUE REALISTIC ATMOSPHERIC BACKGROUND */
+        .ambient-matrix {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 0;
+            pointer-events: none;
+            background: 
+                radial-gradient(circle at 20% 30%, rgba(13, 10, 41, 0.8) 0%, transparent 50%),
+                radial-gradient(circle at 80% 70%, rgba(44, 4, 56, 0.5) 0%, transparent 60%),
+                radial-gradient(circle at 50% 10%, rgba(0, 40, 40, 0.4) 0%, transparent 40%),
+                linear-gradient(140deg, #05020a 0%, #0c081d 50%, #030107 100%);
+        }
+        .ambient-matrix::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            opacity: 0.025;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3e%3cfilter id='noise'%3e%3ctfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3e%3c/filter%3e%3crect width='100%25' height='100%25' filter='url(%23noise)'/%3e%3c/svg%3e");
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+            mix-blend-mode: screen;
+        }
+
+        /* HUD LAYOUT */
+        .hud-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 24px;
+        }
+
+        .interactive {
+            pointer-events: auto;
+        }
+
+        .glass-panel {
+            background: var(--bg-glass);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-glass);
+            border-radius: 12px;
+            padding: 18px;
+            box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.6);
+            position: relative;
+            overflow: hidden;
+        }
+        .glass-panel::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(180deg, rgba(255,255,255,0.03) 0%, transparent 100%);
+            pointer-events: none;
+        }
+
+        /* TOP HUD */
+        .top-hud {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            width: 100%;
+        }
+
+        .telemetry-box {
+            border-left: 3px solid var(--success);
+        }
+        .telemetry-box h1 {
+            font-size: 11px;
+            color: #8fa0ba;
+            letter-spacing: 3px;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+        }
+
+        .speed-counter {
+            font-size: 44px;
+            font-weight: 900;
+            color: var(--success);
+            text-shadow: 0 0 15px var(--success-glow);
+            font-family: monospace;
+        }
+        .speed-counter span { font-size: 14px; color: #64748b; letter-spacing: 1px; }
+
+        .fuel-box {
+            width: 240px;
+            border-right: 3px solid var(--success);
+        }
+        .fuel-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+            color: #8fa0ba;
+        }
+        .fuel-bar {
+            width: 100%;
+            height: 8px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 20px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        #fuel-fill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #00b3ff, var(--success));
+            box-shadow: 0 0 10px var(--success-glow);
+            transition: width 0.1s linear;
+        }
+
+        /* GARAGE & CHEATS (LEFT FLANK) */
+        .left-flank {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            margin-top: 24px;
+            width: 250px;
+        }
+
+        .garage-title {
+            font-size: 11px;
+            color: var(--accent);
+            margin-bottom: 12px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            text-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        .garage-option {
+            padding: 10px 14px;
+            margin-bottom: 6px;
+            border-radius: 6px;
+            border: 1px solid transparent;
+            background: rgba(255,255,255,0.02);
+            cursor: pointer;
+            font-size: 11px;
+            letter-spacing: 1px;
+            color: #94a3b8;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .garage-option:hover {
+            background: rgba(255,255,255,0.05);
+            color: #fff;
+            border-color: rgba(255,255,255,0.1);
+        }
+        .garage-option.active {
+            border-color: rgba(0, 255, 204, 0.3);
+            background: rgba(0, 255, 204, 0.06);
+            color: var(--success);
+            box-shadow: inset 0 0 12px rgba(0, 255, 204, 0.05);
+            font-weight: bold;
+        }
+
+        .cheat-container input {
+            width: 100%;
+            background: rgba(0,0,0,0.5);
+            border: 1px solid var(--border-glass);
+            padding: 10px;
+            color: #fff;
+            font-family: monospace;
+            border-radius: 6px;
+            outline: none;
+            font-size: 11px;
+            letter-spacing: 1px;
+            transition: border-color 0.2s;
+        }
+        .cheat-container input:focus {
+            border-color: rgba(255, 0, 127, 0.4);
+        }
+        #cheat-status {
+            font-size: 9px;
+            color: #64748b;
+            margin-top: 6px;
+            display: block;
+            letter-spacing: 0.5px;
+        }
+
+        /* BOTTOM CONTROLS */
+        .bottom-hud {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            width: 100%;
+            margin-top: auto;
+        }
+
+        .passenger-panel {
+            font-size: 12px;
+            letter-spacing: 1px;
+            border-left: 3px solid #ffaa00;
+        }
+
+        .control-pad {
+            display: flex;
+            gap: 12px;
+        }
+
+        /* ESTHETIC CYBERPUNK BUTTONS */
+        .btn {
+            background: rgba(20, 16, 36, 0.6);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #cbd5e1;
+            padding: 14px 24px;
+            font-family: monospace;
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 1.5px;
+            cursor: pointer;
+            position: relative;
+            z-index: 1;
+            overflow: hidden;
+            clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            min-width: 110px;
+            text-align: center;
+        }
+        .btn::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%; width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
+            transition: left 0.5s;
+        }
+        .btn:hover {
+            color: #fff;
+            border-color: rgba(255, 255, 255, 0.25);
+            background: rgba(32, 26, 56, 0.75);
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.05);
+        }
+        .btn:hover::before {
+            left: 100%;
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+        
+        #btn-left { border-bottom: 2px solid #00b3ff; }
+        #btn-left:hover { box-shadow: 0 0 15px rgba(0, 179, 255, 0.2); }
+        
+        #btn-right { border-bottom: 2px solid var(--success); }
+        #btn-right:hover { box-shadow: 0 0 15px var(--success-glow); }
+
+        #btn-brake { 
+            border-bottom: 2px solid #ef4444; 
+            color: #f87171; 
+        }
+        #btn-brake:hover { 
+            background: rgba(45, 16, 24, 0.7);
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.25); 
+            color: #ef4444;
+        }
+        
+        #btn-horn { border-bottom: 2px solid #a855f7; }
+        #btn-horn:hover { box-shadow: 0 0 15px rgba(168, 85, 247, 0.25); }
+
+        #btn-fuel { 
+            border-bottom: 2px solid #ffaa00;
+            opacity: 0.2; 
+        }
+
+        /* OVERLAY PROMPT */
+        .audio-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(3, 1, 7, 0.93);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .prompt-card {
+            text-align: center;
+            max-width: 440px;
+            border: 1px solid rgba(255, 0, 127, 0.25);
+            box-shadow: 0 0 40px rgba(255, 0, 127, 0.15);
+            padding: 30px;
+        }
+        .prompt-card p {
+            margin-bottom: 26px;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #94a3b8;
+            letter-spacing: 0.5px;
+        }
+        .start-btn {
+            background: var(--accent);
+            border: none;
+            color: white;
+            padding: 14px 36px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            cursor: pointer;
+            font-family: monospace;
+            clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+            box-shadow: 0 6px 20px var(--accent-glow);
+            transition: all 0.2s;
+        }
+        .start-btn:hover {
+            background: #ff2693;
+            box-shadow: 0 6px 25px rgba(255, 0, 127, 0.6);
+            transform: translateY(-1px);
+        }
+        .start-btn:active {
+            transform: translateY(1px);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ambient-matrix"></div>
+
+    <div class="audio-overlay" id="audio-prompt">
+        <div class="glass-panel prompt-card">
+            <p>CRITICAL TRANSMISSION:<br>System engine modules require manual initialization gesture permissions to enable structural audio synthesis units.</p>
+            <button class="start-btn" id="start-btn">ENGAGE SYSTEMS</button>
+        </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="hud-layer">
+        
+        <div class="top-hud">
+            <div class="glass-panel telemetry-box interactive">
+                <h1 id="active-model-title">SYS: STEAM-LFM</h1>
+                <div class="speed-counter"><span id="speed-display">0</span> <span>KP/H</span></div>
+            </div>
+
+            <div class="glass-panel fuel-box interactive">
+                <div class="fuel-header">
+                    <span>CORE ENERGY</span>
+                    <span id="fuel-text">100%</span>
+                </div>
+                <div class="fuel-bar">
+                    <div id="fuel-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="left-flank interactive">
+            <div class="glass-panel garage-panel">
+                <div class="garage-title">CHASSIS SELECTOR</div>
+                <div class="garage-option" id="opt-tram" onclick="selectVehicle('tram')">RETRO TRAM</div>
+                <div class="garage-option active" id="opt-steam" onclick="selectVehicle('steam')">STEAM LFM</div>
+                <div class="garage-option" id="opt-bullet" onclick="selectVehicle('bullet')">HSR BULLET</div>
+                <div class="garage-option" id="opt-cyber" onclick="selectVehicle('cyber')">MAGLEV CYBER</div>
+                <div class="garage-option" id="opt-hyper" onclick="selectVehicle('hyper')">HYPERLOOP Q</div>
+            </div>
+
+            <div class="glass-panel cheat-container">
+                <input type="text" id="cheat-field" placeholder="ENTER MATRIX CODE..." autocomplete="off">
+                <span id="cheat-status">Codes: NITRO, HEAL, SLOW</span>
+            </div>
+        </div>
+
+        <div class="bottom-hud">
+            <div class="glass-panel passenger-panel interactive">
+                PASSENGERS ONBOARD: <span id="passenger-count" style="color:var(--success); font-weight:bold;">0</span>
+            </div>
+
+            <div class="control-pad interactive">
+                <button class="btn" id="btn-left">← ACCEL</button>
+                <button class="btn" id="btn-brake">BRAKE</button>
+                <button class="btn" id="btn-right">ACCEL →</button>
+                <button class="btn" id="btn-horn">HORN</button>
+                <button class="btn" id="btn-fuel">REFUEL</button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+
+      function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      let trainX = 1200;
+      let speed = 25;
+      let cameraX = 0;
+      const keys = {};
+      let smokeParticles = [];
+      let bloodParticles = [];
+      let peopleOnTrack = [];
+      let onboardPassengers = [];
+
+      let fuel = 100;
+      let isRefueling = false;
+      const stationSpacing = 3000;
+
+      let currentVehicle = "steam";
+      const vehicleSpecs = {
+        tram: { accel: 0.05, drag: 0.97, title: "RETRO-TRAM", maxSpeed: 15, dangerSpeed: 12 },
+        steam: { accel: 0.08, drag: 0.985, title: "STEAM-LFM", maxSpeed: 30, dangerSpeed: 22 },
+        bullet: { accel: 0.15, drag: 0.99, title: "HSR-BULLET", maxSpeed: 60, dangerSpeed: 40 },
+        cyber: { accel: 0.22, drag: 0.992, title: "MAGLEV-CYBER", maxSpeed: 80, dangerSpeed: 55 },
+        hyper: { accel: 0.45, drag: 0.996, title: "HYPERLOOP-Q", maxSpeed: 120, dangerSpeed: 70 },
+      };
+
+      const steamAudio = new Audio('Train_running.m4a');
+      steamAudio.loop = true;
+      steamAudio.volume = 0;
+
+      const killAudio = new Audio('knife kill.m4a');
+      const hornAudio = new Audio('train_horm.m4a');
+
+      function generatePeopleAround(centerWorldX) {
+        let minChunk = Math.floor((centerWorldX - 3000) / 1000);
+        let maxChunk = Math.ceil((centerWorldX + 3000) / 1000);
+        for (let i = minChunk; i <= maxChunk; i++) {
+          let chunkSeedX = i * 1000 + 300 + Math.random() * 400;
+          let nearInfo = getNearStationInfo(chunkSeedX);
+          
+          if (!nearInfo.near && !peopleOnTrack.some(p => Math.abs(p.x - chunkSeedX) < 300)) {
+            peopleOnTrack.push({ x: chunkSeedX, active: true, isAtStation: false });
+          }
+          if (nearInfo.near && !peopleOnTrack.some(p => Math.abs(p.x - nearInfo.stationX) < 120)) {
+            for (let j = 0; j < 6; j++) {
+              peopleOnTrack.push({
+                x: nearInfo.stationX - 60 + (j * 24) + (Math.random() * 8),
+                active: true,
+                isAtStation: true
+              });
+            }
+          }
+        }
+      }
+
+      function selectVehicle(type) {
+        currentVehicle = type;
+        document.querySelectorAll(".garage-option").forEach(opt => opt.classList.remove("active"));
+        document.getElementById(`opt-${type}`).classList.add("active");
+        document.getElementById("active-model-title").innerText = "SYS: " + vehicleSpecs[type].title;
+        smokeParticles = [];
+        onboardPassengers = [];
+        
+        if (currentVehicle !== 'steam' || Math.abs(speed) < 0.1) {
+          steamAudio.pause();
+        } else {
+          steamAudio.play().catch(e => {});
+        }
+      }
+
+      function submitCheatCode() {
+        initAudio();
+        const inputEl = document.getElementById("cheat-field");
+        const statusEl = document.getElementById("cheat-status");
+        const code = inputEl.value.trim().toUpperCase();
+        inputEl.value = "";
+
+        if (code === "NITRO") { speed = speed >= 0 ? 75 : -75; statusEl.innerText = "💥 NITRO BOOST ENGAGED!"; statusEl.style.color = "#00ffcc"; }
+        else if (code === "HEAL") { fuel = 100; statusEl.innerText = "🔋 CORE POWER RESTORED!"; statusEl.style.color = "#2ecc71"; }
+        else if (code === "SLOW") { speed = 0; statusEl.innerText = "🛑 EMERGENCY BRAKE"; statusEl.style.color = "#ff3333"; }
+        else { statusEl.innerText = "❌ INVALID KEY"; statusEl.style.color = "#ff007f"; }
+
+        setTimeout(() => {
+          statusEl.innerText = "Codes: NITRO, HEAL, SLOW";
+          statusEl.style.color = "#64748b";
+        }, 3000);
+      }
+
+      document.getElementById("cheat-field").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { submitCheatCode(); e.stopPropagation(); }
+      });
+
+      let audioCtx = null;
+      let hornNodes = [];
+      let engineOsc = null;
+      let engineGain = null;
+      let engineFilter = null;
+      
+      let windNoise, windGain;
+      let brakeOsc, brakeGain;
+      let trackClackTimer = 0;
+
+      const inputState = { left: false, right: false, brake: false };
+
+      document.getElementById("start-btn").addEventListener("click", () => {
+        document.getElementById("audio-prompt").style.display = "none";
+        initAudio();
+        generatePeopleAround(trainX);
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (document.activeElement === document.getElementById("cheat-field")) return;
+        keys[e.key] = true;
+        if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") inputState.left = true;
+        if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") inputState.right = true;
+        if (e.key === "ArrowDown" || e.key.toLowerCase() === "s") inputState.brake = true;
+        if (e.key === " " || e.key === "Spacebar") startHorn();
+        if (e.key.toLowerCase() === "r") triggerRefuel();
+      });
+
+      window.addEventListener("keyup", (e) => {
+        keys[e.key] = false;
+        if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") inputState.left = false;
+        if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") inputState.right = false;
+        if (e.key === "ArrowDown" || e.key.toLowerCase() === "s") inputState.brake = false;
+        if (e.key === " " || e.key === "Spacebar") stopHorn();
+      });
+
+      const btnLeft = document.getElementById("btn-left");
+      const btnRight = document.getElementById("btn-right");
+      const btnBrake = document.getElementById("btn-brake");
+      const btnHorn = document.getElementById("btn-horn");
+      const btnFuel = document.getElementById("btn-fuel");
+
+      function bindButton(element, onPress, onRelease) {
+        element.addEventListener("pointerdown", (e) => { e.preventDefault(); onPress(); });
+        if (onRelease) {
+          element.addEventListener("pointerup", (e) => { e.preventDefault(); onRelease(); });
+          element.addEventListener("pointerleave", (e) => { e.preventDefault(); onRelease(); });
+        }
+      }
+
+      bindButton(btnLeft, () => inputState.left = true, () => inputState.left = false);
+      bindButton(btnRight, () => inputState.right = true, () => inputState.right = false);
+      bindButton(btnBrake, () => inputState.brake = true, () => inputState.brake = false);
+      bindButton(btnHorn, () => startHorn(), () => stopHorn());
+      bindButton(btnFuel, () => triggerRefuel());
+
+      function initAudio() {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          startEngineSound();
+          initSoundPack();
+        } else if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+
+        if (currentVehicle === 'steam' && Math.abs(speed) >= 0.1) {
+          steamAudio.play().catch(e => console.log("Audio play blocked"));
+        }
+      }
+
+      function initSoundPack() {
+        if(!audioCtx) return;
+
+        let bufferSize = audioCtx.sampleRate * 2;
+        let buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        let data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        
+        windNoise = audioCtx.createBufferSource();
+        windNoise.buffer = buffer;
+        windNoise.loop = true;
+        
+        let windFilter = audioCtx.createBiquadFilter();
+        windFilter.type = 'lowpass';
+        windFilter.frequency.value = 500;
+        
+        windGain = audioCtx.createGain();
+        windGain.gain.value = 0;
+        
+        windNoise.connect(windFilter).connect(windGain).connect(audioCtx.destination);
+        windNoise.start();
+
+        brakeOsc = audioCtx.createOscillator();
+        brakeOsc.type = 'triangle';
+        brakeOsc.frequency.value = 2500;
+        
+        brakeGain = audioCtx.createGain();
+        brakeGain.gain.value = 0;
+        
+        brakeOsc.connect(brakeGain).connect(audioCtx.destination);
+        brakeOsc.start();
+      }
+
+      function playClack() {
+        if(!audioCtx) return;
+        let now = audioCtx.currentTime;
+        
+        let osc = audioCtx.createOscillator();
+        let gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.exponentialRampToValueAtTime(40, now + 0.05);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+        
+        setTimeout(() => {
+          if(!audioCtx) return;
+          let now2 = audioCtx.currentTime;
+          let osc2 = audioCtx.createOscillator();
+          let gain2 = audioCtx.createGain();
+          osc2.type = 'square';
+          osc2.frequency.setValueAtTime(120, now2);
+          osc2.frequency.exponentialRampToValueAtTime(30, now2 + 0.05);
+          gain2.gain.setValueAtTime(0.04, now2);
+          gain2.gain.exponentialRampToValueAtTime(0.001, now2 + 0.05);
+          osc2.connect(gain2).connect(audioCtx.destination);
+          osc2.start(now2);
+          osc2.stop(now2 + 0.06);
+        }, 90);
+      }
+
+      function playScreamAndKhachhAudio() {
+        killAudio.currentTime = 0;
+        killAudio.volume = 0.9;
+        killAudio.play().catch(e => {});
+      }
+
+      function startEngineSound() {
+        engineOsc = audioCtx.createOscillator();
+        engineGain = audioCtx.createGain();
+        engineFilter = audioCtx.createBiquadFilter();
+        engineOsc.type = "sawtooth";
+        engineOsc.frequency.setValueAtTime(30, audioCtx.currentTime);
+        engineFilter.type = "lowpass";
+        engineFilter.frequency.setValueAtTime(150, audioCtx.currentTime);
+        engineGain.gain.setValueAtTime(0, audioCtx.currentTime);
+        engineOsc.connect(engineFilter).connect(engineGain).connect(audioCtx.destination);
+        engineOsc.start(0);
+      }
+
+      function updateAudioSystem() {
+        if (!audioCtx) return;
+        let absSpeed = Math.abs(speed);
+        let now = audioCtx.currentTime;
+
+        if (absSpeed < 0.1) {
+          if (!steamAudio.paused) steamAudio.pause();
+          if (engineGain) engineGain.gain.setValueAtTime(0, now);
+          if (windGain) windGain.gain.setValueAtTime(0, now);
+          if (brakeGain) brakeGain.gain.setValueAtTime(0, now);
+          return;
+        }
+
+        if (currentVehicle === "steam") {
+          if (steamAudio.paused) steamAudio.play().catch(e => {});
+          steamAudio.playbackRate = 0.6 + (absSpeed / vehicleSpecs.steam.maxSpeed) * 1.2;
+          steamAudio.volume = isRefueling ? 0 : Math.min(0.1 + (absSpeed / vehicleSpecs.steam.maxSpeed) * 0.7, 0.8);
+          if (engineGain) engineGain.gain.setTargetAtTime(0, now, 0.05);
+        } else {
+          if (!steamAudio.paused) steamAudio.pause();
+          
+          if (engineOsc) {
+            let targetPitch = (currentVehicle === "cyber" || currentVehicle === "hyper") ? 50 + absSpeed * 5 : 23 + absSpeed * 7;
+            let targetVolume = isRefueling ? 0.005 : 0.02 + absSpeed * 0.02;
+            let targetFilterCutoff = currentVehicle === "bullet" ? 200 + absSpeed * 50 : 130 + absSpeed * 40;
+            engineOsc.frequency.setTargetAtTime(targetPitch, now, 0.1);
+            engineFilter.frequency.setTargetAtTime(targetFilterCutoff, now, 0.1);
+            engineGain.gain.setTargetAtTime(targetVolume, now, 0.1);
+          }
+        }
+
+        if (windGain) {
+          let wVol = Math.max(0, (absSpeed - 20) / 100);
+          windGain.gain.setTargetAtTime(wVol * 0.5, now, 0.2); 
+        }
+
+        if (brakeGain && brakeOsc) {
+          let isBraking = inputState.brake || (speed > 5 && inputState.left) || (speed < -5 && inputState.right);
+          if (isBraking) {
+            brakeGain.gain.setTargetAtTime(0.05 + (absSpeed * 0.002), now, 0.1);
+            brakeOsc.frequency.setTargetAtTime(2000 + absSpeed * 15, now, 0.1);
+          } else {
+            brakeGain.gain.setTargetAtTime(0, now, 0.1);
+          }
+        }
+
+        if (absSpeed > 1 && (currentVehicle === "steam" || currentVehicle === "tram" || currentVehicle === "bullet")) {
+          trackClackTimer += absSpeed;
+          if (trackClackTimer > 280) {
+            playClack();
+            trackClackTimer = 0;
+          }
+        }
+      }
+
+      function startHorn() {
+        initAudio();
+        hornAudio.currentTime = 0;
+        hornAudio.volume = 0.8;
+        hornAudio.play().catch(e => {});
+      }
+
+      function stopHorn() {}
+
+      function getNearStationInfo(x) {
+        let currentStationIndex = Math.round(x / stationSpacing);
+        let stationWorldX = currentStationIndex * stationSpacing;
+        return { near: Math.abs(x - stationWorldX) < 150, stationX: stationWorldX };
+      }
+
+      function isNearStation(x) { return getNearStationInfo(x).near; }
+
+      function triggerRefuel() {
+        initAudio();
+        if (Math.abs(speed) < 0.1 && fuel < 100 && isNearStation(trainX)) {
+          isRefueling = true;
+        }
+      }
+
+      function trackY(x) {
+        return canvas.height - 180 + Math.sin(x * 0.003) * 50 + Math.cos(x * 0.001) * 30;
+      }
+
+      function getTrackAngle(x) {
+        let sampleStep = 5;
+        return Math.atan2(trackY(x + sampleStep) - trackY(x - sampleStep), sampleStep * 2);
+      }
+
+      function triggerBloodExplosion(worldX, worldY) {
+        playScreamAndKhachhAudio();
+        let particleCount = 50 + Math.floor(Math.abs(speed) * 3);
+        for (let i = 0; i < particleCount; i++) {
+          let angle = Math.random() * Math.PI * 2;
+          let force = Math.random() * 8 + 3;
+          bloodParticles.push({
+            x: worldX,
+            y: worldY - 12,
+            vx: Math.cos(angle) * force + (speed * 0.45),
+            vy: Math.sin(angle) * force - Math.random() * 5,
+            size: Math.random() * 6 + 2,
+            alpha: 1,
+            gravity: 0.28
+          });
+        }
+      }
+
+      function drawSky() {
+        // Transparent clear so the CSS atmospheric background leaks through natively
+        ctx.clearRect(0,0, canvas.width, canvas.height);
+      }
+
+      function drawSun() {
+        ctx.beginPath();
+        ctx.arc(canvas.width - 100, 100, 45, 0, Math.PI * 2);
+        let g = ctx.createRadialGradient(canvas.width - 100, 100, 5, canvas.width - 100, 100, 45);
+        if (currentVehicle === "cyber" || currentVehicle === "hyper") {
+          g.addColorStop(0, "rgba(0, 255, 204, 0.8)"); g.addColorStop(1, "rgba(0, 255, 204, 0)");
+        } else {
+          g.addColorStop(0, "rgba(255, 255, 220, 0.6)"); g.addColorStop(1, "rgba(255, 215, 0, 0)");
+        }
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+
+      function drawMountains() {
+        ctx.fillStyle = (currentVehicle === "cyber" || currentVehicle === "hyper") ? "rgba(24, 12, 41, 0.7)" : "rgba(92, 109, 128, 0.5)";
+        let startIdx = Math.floor((cameraX * 0.1) / 400) - 1;
+        for (let i = startIdx; i < startIdx + canvas.width / 400 + 3; i++) {
+          let x = i * 400 - cameraX * 0.1;
+          ctx.beginPath();
+          ctx.moveTo(x, canvas.height);
+          ctx.lineTo(x + 250, canvas.height - 400);
+          ctx.lineTo(x + 500, canvas.height);
+          ctx.fill();
+        }
+      }
+
+      function drawFuelStations() {
+        let minStation = Math.floor((cameraX - 500) / stationSpacing);
+        let maxStation = Math.ceil((cameraX + canvas.width + 500) / stationSpacing);
+        for (let i = minStation; i <= maxStation; i++) {
+          let worldX = i * stationSpacing;
+          let screenX = worldX - cameraX;
+          let screenY = trackY(worldX);
+          let angle = getTrackAngle(worldX);
+          ctx.save();
+          ctx.translate(screenX, screenY);
+          ctx.rotate(angle);
+          ctx.fillStyle = "#1e1b26";
+          ctx.fillRect(-80, -90, 140, 90);
+          ctx.fillStyle = (currentVehicle === "cyber" || currentVehicle === "hyper") ? "#ff007f" : "#475569";
+          ctx.fillRect(-75, -85, 130, 10);
+          ctx.fillStyle = "#0f0d14";
+          ctx.fillRect(-75, -75, 10, 75);
+          ctx.fillRect(45, -75, 10, 75);
+          ctx.fillStyle = "var(--success)";
+          ctx.fillRect(-20, -40, 25, 40);
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 10px monospace";
+          ctx.fillText((currentVehicle === "cyber" || currentVehicle === "hyper") ? "CELL PORT" : "DEPOT", -70, -100);
+          ctx.restore();
+        }
+      }
+
+      function drawPeople() {
+        ctx.font = "16px sans-serif";
+        ctx.textAlign = "center";
+        for (let i = 0; i < peopleOnTrack.length; i++) {
+          let p = peopleOnTrack[i];
+          if (!p.active) continue;
+          let screenX = p.x - cameraX;
+          if (screenX >= -50 && screenX <= canvas.width + 50) {
+            let screenY = trackY(p.x);
+            let angle = getTrackAngle(p.x);
+            ctx.save();
+            ctx.translate(screenX, screenY);
+            ctx.rotate(angle);
+            ctx.fillText("🧍", 0, -4);
+            ctx.restore();
+          }
+        }
+      }
+
+      function drawTrack() {
+        let isSciFi = currentVehicle === "cyber" || currentVehicle === "hyper";
+        ctx.strokeStyle = isSciFi ? "rgba(34, 17, 61, 0.8)" : "rgba(170, 170, 170, 0.6)";
+        ctx.lineWidth = 24;
+        ctx.beginPath();
+        for (let x = 0; x < canvas.width; x += 10) ctx.lineTo(x, trackY(x + cameraX) + 10);
+        ctx.stroke();
+
+        let startIdx = Math.floor(cameraX / 35) - 1;
+        for (let i = startIdx; i < startIdx + canvas.width / 35 + 2; i++) {
+          let worldX = i * 35;
+          let screenX = worldX - cameraX;
+          let screenY = trackY(worldX);
+          let angle = getTrackAngle(worldX);
+          ctx.save();
+          ctx.translate(screenX, screenY + 6);
+          ctx.rotate(angle);
+          ctx.fillStyle = isSciFi ? "#00ffcc" : "#5c2c16";
+          ctx.fillRect(-3, 0, 6, isSciFi ? 4 : 14);
+          ctx.restore();
+        }
+
+        ctx.strokeStyle = isSciFi ? "#ff007f" : "#64748b";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (let x = 0; x < canvas.width; x += 5) ctx.lineTo(x, trackY(x + cameraX));
+        ctx.stroke();
+      }
+
+      function drawWheel(x, y, r, angle) {
+        if (currentVehicle === "cyber" || currentVehicle === "hyper") return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#111"; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = "#64748b"; ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCar(worldX, isEngine, carIdx) {
+        let screenX = worldX - cameraX;
+        let screenY = trackY(worldX);
+        let angle = getTrackAngle(worldX);
+        let wheelRotation = worldX * 0.08;
+
+        let isHover = currentVehicle === "cyber" || currentVehicle === "hyper";
+        let hoverOffset = isHover ? -13 + Math.sin(Date.now() * 0.008 + worldX * 0.05) * 2.5 : 0;
+
+        ctx.save();
+        ctx.translate(screenX, screenY + hoverOffset);
+        ctx.rotate(angle);
+
+        if (currentVehicle === "tram") {
+          ctx.fillStyle = "#222"; ctx.fillRect(40, -8, 15, 4);
+          ctx.fillStyle = "#d9a71e"; ctx.fillRect(-40, -38, 80, 34);
+          ctx.fillStyle = "#1e293b"; ctx.fillRect(-42, -41, 84, 4);
+          ctx.fillStyle = "#fff";
+          for (let w = -32; w <= 32; w += 16) ctx.fillRect(w - 4, -28, 8, 10);
+          drawWheel(-22, 1, 7, wheelRotation); drawWheel(22, 1, 7, wheelRotation);
+        } else if (currentVehicle === "steam") {
+          if (!isEngine) {
+            ctx.fillStyle = "#111"; ctx.fillRect(40, -10, 15, 6);
+            ctx.fillStyle = "#7f1d1d"; ctx.fillRect(-40, -35, 80, 32);
+            ctx.fillStyle = "#e2e8f0";
+            for (let w = -30; w <= 30; w += 20) ctx.fillRect(w - 5, -26, 10, 10);
+            drawWheel(-25, 3, 9, wheelRotation); drawWheel(25, 3, 9, wheelRotation);
+          } else {
+            let beamGlow = ctx.createLinearGradient(45, -28, 220, -28);
+            beamGlow.addColorStop(0, "rgba(255, 255, 200, 0.35)"); beamGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
+            ctx.fillStyle = beamGlow; ctx.beginPath(); ctx.moveTo(45, -28); ctx.lineTo(220, -55); ctx.lineTo(220, 10); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = "#111"; ctx.fillRect(-45, -35, 90, 32);
+            ctx.fillStyle = "#1e293b"; ctx.fillRect(-45, -45, 28, 38);
+            ctx.fillStyle = "#222"; ctx.fillRect(25, -45, 10, 15);
+            drawWheel(-30, 2, 12, wheelRotation); drawWheel(26, 4, 10, wheelRotation);
+          }
+        } else if (currentVehicle === "bullet") {
+          ctx.fillStyle = "#777"; ctx.fillRect(40, -8, 15, 4);
+          let grad = ctx.createLinearGradient(0, -36, 0, 0);
+          grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.7, "#cbd5e1"); grad.addColorStop(1, "#0f172a");
+          ctx.fillStyle = grad;
+          if (!isEngine) {
+            ctx.fillRect(-44, -36, 88, 34); ctx.fillStyle = "#0f172a"; ctx.fillRect(-40, -26, 80, 8);
+            drawWheel(-28, 2, 8, wheelRotation); drawWheel(28, 2, 8, wheelRotation);
+          } else {
+            ctx.beginPath(); ctx.moveTo(-44, -36); ctx.lineTo(15, -36); ctx.quadraticCurveTo(45, -30, 54, -14); ctx.lineTo(44, 0); ctx.lineTo(-44, 0); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = "#00ccff"; ctx.beginPath(); ctx.moveTo(12, -26); ctx.lineTo(32, -24); ctx.lineTo(24, -14); ctx.closePath(); ctx.fill();
+            let laserGlow = ctx.createLinearGradient(45, -10, 350, -10);
+            laserGlow.addColorStop(0, "rgba(0, 204, 255, 0.4)"); laserGlow.addColorStop(1, "rgba(0, 204, 255, 0)");
+            ctx.fillStyle = laserGlow; ctx.beginPath(); ctx.moveTo(40, -12); ctx.lineTo(350, -40); ctx.lineTo(350, 30); ctx.closePath(); ctx.fill();
+            drawWheel(-25, 2, 8, wheelRotation); drawWheel(20, 2, 8, wheelRotation);
+          }
+        } else if (currentVehicle === "cyber") {
+          let neonGrad = ctx.createLinearGradient(0, -30, 0, 0);
+          neonGrad.addColorStop(0, "#1e1b4b"); neonGrad.addColorStop(1, "#03001e");
+          ctx.fillStyle = neonGrad; ctx.lineWidth = 1.5; ctx.strokeStyle = "#ff00ff";
+          if (!isEngine) {
+            ctx.fillRect(-42, -32, 84, 30); ctx.strokeRect(-42, -32, 84, 30);
+            ctx.fillStyle = "#00ffff"; ctx.fillRect(-35, -20, 70, 4);
+          } else {
+            ctx.beginPath(); ctx.moveTo(-42, -32); ctx.lineTo(20, -32); ctx.lineTo(48, -10); ctx.lineTo(35, 0); ctx.lineTo(-42, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+            let cyberGlow = ctx.createLinearGradient(40, -15, 400, -15);
+            cyberGlow.addColorStop(0, "rgba(255, 0, 255, 0.4)"); cyberGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = cyberGlow; ctx.beginPath(); ctx.moveTo(35, -15); ctx.lineTo(400, -60); ctx.lineTo(400, 45); ctx.closePath(); ctx.fill();
+          }
+        } else if (currentVehicle === "hyper") {
+          let hyperGrad = ctx.createLinearGradient(0, -28, 0, 0);
+          hyperGrad.addColorStop(0, "#1e293b"); hyperGrad.addColorStop(1, "#475569");
+          ctx.fillStyle = hyperGrad; ctx.lineWidth = 2; ctx.strokeStyle = "#00ffcc";
+          if (!isEngine) {
+            ctx.beginPath(); ctx.arc(0, -15, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "rgba(0, 255, 204, 0.2)"; ctx.fillRect(-10, -22, 20, 10);
+          } else {
+            ctx.beginPath(); ctx.moveTo(-40, -31); ctx.lineTo(10, -31); ctx.bezierCurveTo(45, -31, 45, 1, 10, 1); ctx.lineTo(-40, 1); ctx.closePath(); ctx.fill(); ctx.stroke();
+            let hyperPlasma = ctx.createLinearGradient(35, -15, 500, -15);
+            hyperPlasma.addColorStop(0, "rgba(0, 255, 204, 0.5)"); hyperPlasma.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = hyperPlasma; ctx.fillRect(30, -20, 470, 10);
+          }
+        }
+
+        ctx.font = "12px sans-serif";
+        ctx.textAlign = "center";
+        let passengersOnThisCar = onboardPassengers.filter(p => p.carIdx === carIdx);
+        passengersOnThisCar.forEach(p => {
+          let passengerYOffset = currentVehicle === "hyper" ? -28 : -43;
+          ctx.fillText("🧍", p.offset, passengerYOffset);
+        });
+        ctx.restore();
+      }
+
+      function drawTrain() {
+        let carsCount = (currentVehicle === "bullet" || currentVehicle === "hyper") ? 4 : 5;
+        let separation = currentVehicle === "hyper" ? 82 : 93;
+        for (let i = carsCount; i > 0; i--) drawCar(trainX - i * separation, false, i);
+        drawCar(trainX, true, 0);
+      }
+
+      function updateAndDrawSmoke() {
+        if ((Math.abs(speed) > 0.1 || isRefueling) && Math.random() < 0.5) {
+          let engineAngle = getTrackAngle(trainX);
+          let offsetX = 25 * Math.cos(engineAngle);
+          let offsetY = (currentVehicle === "cyber" || currentVehicle === "hyper") ? 10 : -35;
+          smokeParticles.push({
+            x: trainX + offsetX,
+            y: trackY(trainX) + offsetY,
+            vx: (Math.random() - 0.5) * 0.4 - speed * 0.15,
+            vy: (currentVehicle === "cyber" || currentVehicle === "hyper") ? 0.1 : -Math.random() * 1.2 - 0.3,
+            size: currentVehicle === "steam" ? Math.random() * 5 + 4 : Math.random() * 3 + 2,
+            alpha: 0.8,
+            colorType: currentVehicle,
+          });
+        }
+
+        for (let i = smokeParticles.length - 1; i >= 0; i--) {
+          let p = smokeParticles[i];
+          p.x += p.vx; p.y += p.vy;
+          if (p.colorType === "tram") { p.size += 0.08; p.alpha -= 0.015; ctx.fillStyle = `rgba(200, 200, 210, ${p.alpha})`; }
+          else if (p.colorType === "steam") { p.size += 0.18; p.alpha -= 0.012; ctx.fillStyle = `rgba(140, 142, 150, ${p.alpha})`; }
+          else if (p.colorType === "bullet") { p.size += 0.05; p.alpha -= 0.025; ctx.fillStyle = `rgba(0, 204, 255, ${p.alpha})`; }
+          else if (p.colorType === "cyber") { p.size += 0.12; p.alpha -= 0.02; ctx.fillStyle = `rgba(255, 0, 255, ${p.alpha})`; }
+          else if (p.colorType === "hyper") { p.size += 0.02; p.alpha -= 0.035; ctx.fillStyle = `rgba(0, 255, 204, ${p.alpha})`; }
+          if (p.alpha <= 0) { smokeParticles.splice(i, 1); continue; }
+          ctx.beginPath(); ctx.arc(p.x - cameraX, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      function updateAndDrawBlood() {
+        for (let i = bloodParticles.length - 1; i >= 0; i--) {
+          let p = bloodParticles[i];
+          p.x += p.vx; p.vy += p.gravity; p.y += p.vy; p.alpha -= 0.015;
+          if (p.alpha <= 0) { bloodParticles.splice(i, 1); continue; }
+          ctx.fillStyle = `rgba(185, 28, 28, ${p.alpha})`;
+          ctx.beginPath(); ctx.arc(p.x - cameraX, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      function checkTrainCollisions() {
+        let carsCount = currentVehicle === "bullet" || currentVehicle === "hyper" ? 4 : 5;
+        let separation = currentVehicle === "hyper" ? 82 : 93;
+        let trainTailX = trainX - (carsCount * separation) - 40;
+        let trainHeadX = trainX + 45;
+        let minX = Math.min(trainTailX, trainHeadX);
+        let maxX = Math.max(trainTailX, trainHeadX);
+
+        for (let i = 0; i < peopleOnTrack.length; i++) {
+          let p = peopleOnTrack[i];
+          if (p.active && p.x >= minX && p.x <= maxX) {
+            p.active = false;
+            triggerBloodExplosion(p.x, trackY(p.x));
+          }
+        }
+      }
+
+      function handleStationBoardingAndFalling() {
+        let spec = vehicleSpecs[currentVehicle];
+        let absSpeed = Math.abs(speed);
+        let carsCount = currentVehicle === "bullet" || currentVehicle === "hyper" ? 4 : 5;
+        let separation = currentVehicle === "hyper" ? 82 : 93;
+
+        if (absSpeed < 0.08) {
+          peopleOnTrack.forEach(p => {
+            if (p.active && p.isAtStation) {
+              for (let c = 1; c <= carsCount; c++) {
+                let carWorldX = trainX - (c * separation);
+                if (Math.abs(p.x - carWorldX) < 45) {
+                  p.active = false;
+                  onboardPassengers.push({ carIdx: c, offset: (Math.random() * 50) - 25 });
+                  break;
+                }
+              }
+            }
+          });
+        }
+
+        if (absSpeed > spec.dangerSpeed && onboardPassengers.length > 0) {
+          if (Math.random() < 0.07) {
+            let fallingPassenger = onboardPassengers.splice(Math.floor(Math.random() * onboardPassengers.length), 1)[0];
+            let exactWorldX = trainX - (fallingPassenger.carIdx * separation) + fallingPassenger.offset;
+            triggerBloodExplosion(exactWorldX, trackY(exactWorldX));
+          }
+        }
+      }
+
+      function update() {
+        let spec = vehicleSpecs[currentVehicle];
+
+        if (isRefueling) {
+          speed *= 0.8; fuel += 0.5;
+          if (fuel >= 100) { fuel = 100; isRefueling = false; }
+        } else if (inputState.brake) {
+          speed *= 0.88;
+          if (Math.abs(speed) < 0.1) speed = 0;
+        } else {
+          if (inputState.right && fuel > 0) speed += spec.accel;
+          if (inputState.left && fuel > 0) speed -= spec.accel;
+          if (speed > spec.maxSpeed) speed = spec.maxSpeed;
+          if (speed < -spec.maxSpeed) speed = -spec.maxSpeed;
+          if (Math.abs(speed) > 0.05) fuel -= 0.025 + Math.abs(speed) * 0.004;
+          if (fuel <= 0) fuel = 0;
+          speed *= spec.drag;
+        }
+
+        trainX += speed;
+        updateAudioSystem();
+        checkTrainCollisions();
+        handleStationBoardingAndFalling();
+
+        if (Math.abs(speed) > 0.5) generatePeopleAround(trainX);
+
+        let targetCameraX = trainX - canvas.width * 0.65;
+        cameraX += (targetCameraX - cameraX) * 0.08;
+
+        let displaySpeed = Math.round(Math.abs(speed) * 4);
+        document.getElementById("speed-display").innerText = `${displaySpeed}`;
+        document.getElementById("passenger-count").innerText = onboardPassengers.length;
+
+        let fuelFill = document.getElementById("fuel-fill");
+        let fuelText = document.getElementById("fuel-text");
+
+        if (isRefueling) {
+          fuelText.innerText = "SYNC CORE..."; fuelText.style.color = "#ffaa00"; fuelFill.style.background = "#ffaa00";
+        } else {
+          fuelText.innerText = `${Math.round(fuel)}%`;
+          if (fuel < 25) { fuelText.style.color = "#ef4444"; fuelFill.style.background = "#ef4444"; }
+          else { fuelText.style.color = "var(--success)"; fuelFill.style.background = "linear-gradient(90deg, #00b3ff, var(--success))"; }
+        }
+
+        fuelFill.style.width = `${fuel}%`;
+
+        let nearStation = isNearStation(trainX);
+        if (Math.abs(speed) < 0.1 && fuel < 100 && nearStation) {
+          btnFuel.style.opacity = "1"; btnFuel.style.borderColor = "#ffaa00"; btnFuel.style.color = "#ffaa00";
+        } else {
+          btnFuel.style.opacity = "0.2"; btnFuel.style.borderColor = "rgba(255,255,255,0.1)"; btnFuel.style.color = "#cbd5e1";
+        }
+      }
+
+      function animate() {
+        update();
+        drawSky(); drawSun(); drawMountains(); drawFuelStations(); drawPeople(); drawTrack();
+        updateAndDrawSmoke(); updateAndDrawBlood(); drawTrain();
+        requestAnimationFrame(animate);
+      }
+
+      animate();
+    </script>
+</body>
+</html>
